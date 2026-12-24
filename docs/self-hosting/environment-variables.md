@@ -168,6 +168,65 @@ These keys are used by Active Record Encryption to secure 2FA (TOTP) secrets and
 | -------------------- | ------------- | ----------- |
 | `ARCHIVE_RAW_DATA` | `false` | Enable archival of raw import data. When enabled, original import files are preserved for potential re-processing. |
 
+### Secrets from files
+
+Since Dawarich 1.27.0, passwords and keys can be read from files, such as [Docker secrets](https://docs.docker.com/compose/how-tos/use-secrets/), so they don't have to be in your compose file or `.env`. Add `_FILE` to the variable's name and set it to the path of the file inside the container.
+
+1. Put each secret on the first line of its own file, for example `secrets/database_password` and `secrets/secret_key_base` next to `docker-compose.yml`. Other lines are ignored, except for `APPLE_WEB_P8_BASE64`, which can span several. On an existing instance, use the values you have now: changing `SECRET_KEY_BASE` can make encrypted data unreadable, and a new database password isn't applied to an existing database.
+2. In `docker-compose.yml`, replace the plain variables with their `_FILE` versions and add the secrets:
+
+```yaml
+services:
+  dawarich_db:
+    environment:
+      # replaces POSTGRES_PASSWORD
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    secrets:
+      - database_password
+
+  dawarich_app:
+    environment:
+      # replaces DATABASE_PASSWORD
+      DATABASE_PASSWORD_FILE: /run/secrets/database_password
+      # replaces SECRET_KEY_BASE
+      SECRET_KEY_BASE_FILE: /run/secrets/secret_key_base
+    secrets:
+      - database_password
+      - secret_key_base
+
+secrets:
+  database_password:
+    file: ./secrets/database_password
+  secret_key_base:
+    file: ./secrets/secret_key_base
+```
+
+3. If you run a [separate worker](/docs/self-hosting/configuration/background-jobs#running-a-separate-worker), make the same changes to `dawarich_sidekiq`.
+4. Recreate the containers with `docker compose up -d`.
+
+Remove the plain variable from the compose file when you add its `_FILE` version. The container stops with an error if both are set, or if the file is missing, unreadable or empty.
+
+These variables have a `_FILE` version:
+
+- **Database and Redis:** `DATABASE_PASSWORD`, `DATABASE_URL`, `REDIS_URL`
+- **Application keys:** `SECRET_KEY_BASE`, `JWT_SECRET_KEY`, `AUTH_JWT_SECRET_KEY`, `OTP_ENCRYPTION_PRIMARY_KEY`, `OTP_ENCRYPTION_DETERMINISTIC_KEY`, `OTP_ENCRYPTION_KEY_DERIVATION_SALT`, `ARCHIVE_ENCRYPTION_KEY`
+- **Sign-in:** `OIDC_CLIENT_SECRET`, `GITHUB_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_CLIENT_SECRET`, `APPLE_WEB_P8_BASE64`
+- **Email:** `SMTP_PASSWORD`
+- **S3 storage:** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`
+- **Reverse geocoding:** `PHOTON_API_KEY`, `NOMINATIM_API_KEY`, `GEOAPIFY_API_KEY`, `LOCATIONIQ_API_KEY`
+- **Monitoring and dashboards:** `SIDEKIQ_PASSWORD`, `METRICS_PASSWORD`, `SENTRY_DSN`
+- **Other services:** `SUBSCRIPTION_WEBHOOK_SECRET`, `PARTNERO_API_KEY`, `POSTHOG_API_KEY`, `POSTHOG_PERSONAL_API_KEY`, `RYBBIT_API_KEY`
+
+:::info
+Commands run with `docker exec` don't see secrets loaded from files. Pass the ones they need, for example to open a Rails console:
+
+```bash
+docker exec -it dawarich_app sh -c \
+  'DATABASE_PASSWORD=$(cat /run/secrets/database_password) \
+   SECRET_KEY_BASE=$(cat /run/secrets/secret_key_base) bin/rails console'
+```
+:::
+
 ## User Settings
 
 In addition to environment variables, users can configure personal settings through the UI:
